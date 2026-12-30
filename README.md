@@ -1,95 +1,103 @@
-# suzune
+<p align="center">
+  <img src="docs/images/banner.webp" alt="suzune. Press a key, speak, and get clean text in any app. You say: um so I think we should ship this on friday actually no monday. It types: I think we should ship this on Monday." width="100%">
+</p>
 
-Press a key, speak, get clean formatted text in any app — and nothing ever leaves your machine.
+Hold a key, talk, and let go. suzune turns what you said into text on your Mac, tidies it with a small language model that also runs on your Mac, and types it into whichever app you're using. No cloud, no account, no telemetry, no subscription.
 
-suzune is a fully local voice-dictation app for macOS. Hold a global hotkey, talk, release: your speech is transcribed on-device, tidied up by a small local language model (fillers removed, self-corrections applied, punctuation fixed), and typed into whatever app has focus. There is no cloud, no account, no telemetry, and no subscription — the privacy claim is architectural, not a policy promise.
-
-## Why
-
-Cloud dictation tools stream your voice — and in some cases periodic screenshots of your active window — to remote servers, retain data by default, and charge monthly for the privilege. suzune exists to prove the same experience runs locally on Apple Silicon with nothing to verify and nothing to trust: the audio path is auditable source code.
+<p align="center">
+  <img src="docs/images/demo.webp" alt="An animated demo. Spoken words appear in a text editor, the filler words are struck out, and the clean sentence takes their place." width="760">
+</p>
 
 ## How it works
 
-```
-global hotkey (hold to talk / toggle)
-  -> cpal mic capture -> rubato resample to 16kHz mono
-  -> Parakeet TDT 0.6B v2 (int8 ONNX, on-device) speech recognition
-  -> [optional] personal vocabulary substitution (opt-in, local corrections only)
-  -> Qwen2.5-1.5B-Instruct (Q4 GGUF via llama.cpp, on-device) grammar cleanup pass
-     fillers, stutters, self-corrections, punctuation - strictness is user-selectable
-     (Butler -> Casual -> Standard -> Formal -> Oxford)
-  -> [optional] tone-restyle pass, same model, only when tone != neutral
-     (Playful / Enthusiastic / Direct / Dramatic)
-  -> injection into the focused app (Accessibility insert, clipboard-paste fallback)
+```mermaid
+flowchart LR
+  A["Hold the key<br/>and talk"] --> B["Speech to text<br/><i>Parakeet TDT 0.6B v2</i>"]
+  B --> C["Your own words<br/><i>optional</i>"]
+  C --> D["Cleanup<br/><i>Qwen2.5 1.5B</i>"]
+  D --> E["Tone<br/><i>optional</i>"]
+  E --> F["Typed into<br/>your app"]
 ```
 
-Measured on a MacBook M1 Pro (16GB): a 10-second utterance transcribes in ~400ms (RTF 0.035, CPU only) and the grammar cleanup pass adds a ~260ms median — end-to-end from key-release to injected text in roughly one second at the default (neutral tone). Selecting a non-neutral tone adds a second pass through the same model, ~250-300ms more. Idle footprint is dominated by the resident models (~2.3GB RSS total including the cleanup server).
+Everything in that picture runs on your machine. The only download is the two models, once, on first launch.
 
-## Learning from corrections (opt-in)
+**Cleanup** drops fillers and stutters, follows your self-corrections and fixes punctuation. You choose how strict it is, from Butler and Casual to Standard, Formal and Oxford. **Tone** can restyle the result as playful, enthusiastic, direct or dramatic, and is off by default.
 
-Turn on **History & personalization** in Settings and suzune remembers your
-recent dictations so you can flag ones it got wrong and type what you
-actually meant. Only entries you correct are ever saved — the corrections
-feed two things: a few of your most relevant past corrections get added to
-the cleanup prompt as extra examples, and a small personal vocabulary (names
-and phrases the ASR consistently mishears) gets applied before the cleanup
-pass even runs. Off by default; everything lives in local, plain-text files
-you can inspect or delete from Settings at any time. See `docs/legal-review.md`.
+## How fast it is
 
-## Status
+Measured on a MacBook with an M1 Pro and 16 GB of memory:
 
-Early but functional. Built and tested on macOS; the codebase is written to build on Windows and Linux too (the whisper.cpp GPU backend is selected per-target — Metal on macOS, Vulkan/DirectML on Windows, Vulkan on Linux — and text injection uses the platform paste keystroke). Those builds are feasible but unverified for now.
+| Step | Time |
+|---|---|
+| Transcribing 10 seconds of speech | about 400 ms, on the CPU |
+| Cleanup | about 260 ms, median |
+| Letting go of the key to text on screen | about 1 second |
+| Adding a tone | 250 to 300 ms more |
 
-On first launch suzune fetches its on-device models automatically (a progress screen shows the download once, then never again) into the app data directory — nothing to install by hand. Settings are editable in-app from the tray: hotkey, push-to-talk vs continuous mode, text-placement method, microphone, grammar strictness, tone, and history/personalization.
+The loaded models use about 2.3 GB of memory. The raw notes are in [docs/spike-results.md](docs/spike-results.md).
 
-| Setting | Default | Meaning |
-|---|---|---|
-| `shortcut` | `alt+space` | Global dictation hotkey (editable in-app) |
-| `push_to_talk` | `true` | `true` = hold to talk; `false` = continuous (press to start/stop) |
-| `injection_method` | `clipboard` | `clipboard` (reliable everywhere incl. terminals/Electron), `ax` (write-only, no clipboard, some apps unsupported), or `type` |
-| `cleanup_enabled` | `true` | Local LLM cleanup pass on/off |
-| `cleanup_model` | `Qwen2.5-1.5B-Instruct-Q4_K_M.gguf` | GGUF under `models_root` |
-| `grammar_level` | `standard` | Cleanup strictness: `butler`, `casual`, `standard`, `formal`, or `oxford` — see `docs/spike-results.md`'s mode bake-off for what each level actually does on this model |
-| `tone` | `neutral` | Optional restyle pass after cleanup: `neutral` (skipped, no added latency), `playful`, `enthusiastic`, `direct`, or `dramatic` |
-| `personalization_enabled` | `false` | Opt-in. When on, keeps a rolling in-memory list of recent dictations so you can fix mistakes from Settings; only entries you actively correct are ever written to disk (`corrections.jsonl` / `vocabulary.json` in the app config dir), and both are local-only, never transmitted, and clearable from Settings at any time |
-| `input_device` | `null` | Pin an exact input-device name (defeats macOS Continuity grabbing the default mic for a nearby iPhone) |
-| `models_root` | app data dir | Folder holding the model files; the first-run download populates it |
+## Build it
 
-## Building
-
-Requires Rust (stable), Bun, and `llama-server` (`brew install llama.cpp`) for the cleanup pass.
+You need Rust (stable), [Bun](https://bun.sh) and llama.cpp.
 
 ```bash
+brew install llama.cpp
+git clone https://github.com/francisreubenr-rvu/suzune.git
+cd suzune
 bun install
-bun run tauri build        # .app bundle
-bun run tauri build --no-bundle   # bare binary
+bun run tauri build                # the .app
+bun run tauri build --no-bundle    # just the binary
 ```
 
-Note: build through the Tauri CLI, not bare `cargo build` — the CLI step embeds the frontend assets.
+Build with the Tauri command, not plain `cargo build`, because that step packs in the interface.
 
-Model files are downloaded separately into `models_root` (automatic download manager is planned):
-Parakeet TDT 0.6B v2 int8 (ONNX), Silero VAD v4 (ONNX), and a cleanup GGUF (Qwen2.5-1.5B-Instruct Q4_K_M by default).
+> [!NOTE]
+> The build signs with a certificate called `suzune Dev Signing`. If you don't have one, change `signingIdentity` in `src-tauri/tauri.conf.json`.
+
+On first launch suzune downloads its models and shows the progress. There is nothing to install by hand.
 
 ## Permissions
 
-suzune asks for exactly two macOS permissions: Microphone (to hear you) and Accessibility (to type into the focused app). Both stay on your machine — there is no third place for the data to go.
+macOS asks for two: Microphone, to hear you, and Accessibility, to type into the app you're using.
 
-## Acknowledgements
+## Settings
 
-The architecture owes a debt to [Handy](https://github.com/cjpais/Handy) (MIT) — suzune adapts several of its proven patterns (coordinator state machine, multi-engine ASR via transcribe-rs, clipboard save/paste/restore injection) and adds an embedded local LLM cleanup layer, a pinned-microphone capture chain, and a paperback-themed UI.
+Open them from the tray icon.
 
-## License
+| Setting | Default | What it does |
+|---|---|---|
+| `shortcut` | `alt+space` | The key you hold to talk |
+| `push_to_talk` | `true` | Hold to talk. Turn it off to press once to start and again to stop |
+| `injection_method` | `clipboard` | How text is placed: `clipboard` works almost everywhere, `ax` leaves the clipboard alone but some apps don't support it, `type` types it out |
+| `cleanup_enabled` | `true` | Tidy the text with the local model |
+| `cleanup_model` | `Qwen2.5-1.5B-Instruct-Q4_K_M.gguf` | Which cleanup model to use, from `models_root` |
+| `grammar_level` | `standard` | `butler`, `casual`, `standard`, `formal` or `oxford` |
+| `tone` | `neutral` | `neutral`, `playful`, `enthusiastic`, `direct` or `dramatic` |
+| `personalization_enabled` | `false` | Learn from the mistakes you correct |
+| `input_device` | `null` | Always use one microphone, so a nearby iPhone doesn't take over |
+| `models_root` | app data folder | Where the models are kept |
 
-MIT — see `LICENSE`. Third-party components and on-device models keep their
-own licenses; see `THIRD_PARTY_NOTICES.md` (Parakeet is CC-BY-4.0 © NVIDIA,
-Qwen2.5 is Apache-2.0 © Alibaba Cloud, architecture patterns adapted from
-Handy, MIT © cjpais).
+**Learning from corrections** is off until you turn it on. suzune then keeps your recent dictations in memory so you can fix a wrong one. Only what you correct is saved, in plain files on your Mac that you can read or clear from Settings.
 
-## Disclaimer
+## What to expect
 
-suzune is an independent, open-source project. It is not affiliated with,
-endorsed by, or connected to Wispr AI, OpenAI, NVIDIA, Alibaba, or any other
-company. Product and company names mentioned are the trademarks of their
-respective owners and are used only for identification and comparison. All
-performance figures are measurements taken on the author's own hardware and
-are not claims about any third-party product.
+suzune is early, but it works. It is built and tested on macOS. The code is written with Windows and Linux in mind, and neither has been tried yet.
+
+## Files
+
+```text
+src/             the settings, setup and overlay screens (React)
+src-tauri/       the app (Rust)
+  crates/        audio, speech, voice detection, cleanup and text placement
+landing/         the web page, published by GitHub Pages
+spikes/          the experiments that chose the models
+docs/            research, results and planning notes
+```
+
+## Licence and thanks
+
+MIT, see [LICENSE](LICENSE). The models and libraries keep their own licences, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md): Parakeet is CC-BY-4.0 © NVIDIA and Qwen2.5 is Apache-2.0 © Alibaba Cloud.
+
+suzune adapts several patterns from [Handy](https://github.com/cjpais/Handy) (MIT, © cjpais), including its recording coordinator and its clipboard save, paste and restore.
+
+It is an independent project, not connected to any company named here. The timings are measurements on the author's own hardware and say nothing about other products.

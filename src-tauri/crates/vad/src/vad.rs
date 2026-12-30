@@ -9,7 +9,7 @@
 //! plan's stated preference for v5 could not be honored without forking
 //! `vad-rs` or dropping to `ort` directly for a one-crate feature; v4 is
 //! the same model Handy ships in production, so we use it here too. See
-//! `implementation_plan.md` D-notes / this file for the tradeoff.
+//! `docs/planning/implementation-plan.md` D-notes / this file for the tradeoff.
 //!
 //! Supply a Silero v4 ONNX model file path (e.g.
 //! `https://blob.handy.computer/silero_vad_v4.onnx`, the same asset Handy
